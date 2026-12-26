@@ -268,6 +268,108 @@ def test_num_repeats_warmup_check_still_applies():
     raise AssertionError("expected ValueError when warmup >= computed cycle length")
 
 
+def test_warmup_ratio_sets_warmup_steps_from_first_cycle():
+    opt = make_optimizer()
+    CosineAnnealingWarmRestarts(
+        opt,
+        gamma=1.0,
+        first_cycle_max_steps=10,
+        min_lr=0.0,
+        warmup_ratio=0.2,
+        num_steps=10,
+    )
+    assert opt.param_groups[0]["warmup_steps"] == 2  # floor(0.2 * 10)
+
+
+def test_warmup_ratio_overrides_warmup_steps():
+    opt = make_optimizer()
+    CosineAnnealingWarmRestarts(
+        opt,
+        gamma=1.0,
+        first_cycle_max_steps=10,
+        min_lr=0.0,
+        warmup_steps=1,
+        warmup_ratio=0.3,
+        num_steps=10,
+    )
+    assert opt.param_groups[0]["warmup_steps"] == 3
+
+
+def test_warmup_ratio_uses_resolved_first_cycle_from_num_repeats():
+    # first cycle is ceil(20 / 4) = 5, so warmup should be floor(0.4 * 5) = 2,
+    # not floor(0.4 * 20) = 8
+    opt = make_optimizer()
+    CosineAnnealingWarmRestarts(
+        opt,
+        gamma=0.5,
+        num_repeats=4,
+        min_lr=0.0,
+        warmup_ratio=0.4,
+        num_steps=20,
+    )
+    assert opt.param_groups[0]["current_cycle_max_steps"] == 5
+    assert opt.param_groups[0]["warmup_steps"] == 2
+
+
+def test_warmup_ratio_none_leaves_warmup_steps_alone():
+    opt = make_optimizer()
+    CosineAnnealingWarmRestarts(
+        opt,
+        gamma=1.0,
+        first_cycle_max_steps=10,
+        min_lr=0.0,
+        warmup_steps=2,
+        num_steps=10,
+    )
+    assert opt.param_groups[0]["warmup_steps"] == 2
+
+
+def test_warmup_ratio_zero_means_no_warmup():
+    opt = make_optimizer()
+    CosineAnnealingWarmRestarts(
+        opt,
+        gamma=1.0,
+        first_cycle_max_steps=10,
+        min_lr=0.0,
+        warmup_ratio=0.0,
+        num_steps=10,
+    )
+    assert opt.param_groups[0]["warmup_steps"] == 0
+
+
+def test_warmup_ratio_must_be_in_unit_interval():
+    for bad_ratio in (-0.1, 1.0, 1.5):
+        opt = make_optimizer()
+        try:
+            CosineAnnealingWarmRestarts(
+                opt,
+                gamma=1.0,
+                first_cycle_max_steps=10,
+                min_lr=0.0,
+                warmup_ratio=bad_ratio,
+                num_steps=10,
+            )
+        except ValueError as e:
+            assert "warmup_ratio" in str(e)
+        else:
+            raise AssertionError(f"expected ValueError for warmup_ratio={bad_ratio}")
+
+
+def test_warmup_ratio_rounds_down_so_warmup_stays_below_cycle():
+    # floor(0.99 * 10) == 9 < 10, so a near-max ratio must not trip the
+    # warmup_steps < first_cycle_max_steps check
+    opt = make_optimizer()
+    CosineAnnealingWarmRestarts(
+        opt,
+        gamma=1.0,
+        first_cycle_max_steps=10,
+        min_lr=0.0,
+        warmup_ratio=0.99,
+        num_steps=10,
+    )
+    assert opt.param_groups[0]["warmup_steps"] == 9
+
+
 def test_warmup_ladder():
     num_steps = 6
     opt = make_optimizer()

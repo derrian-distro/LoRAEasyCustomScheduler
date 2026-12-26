@@ -86,6 +86,34 @@ def resolve_first_cycle_max_steps(
     return int(first_cycle_max_steps)
 
 
+def resolve_warmup_steps(
+    warmup_steps: int,
+    warmup_ratio: float | None,
+    first_cycle_max_steps: int,
+) -> int:
+    """Resolve the warmup length from an explicit step count or a ratio.
+
+    If ``warmup_ratio`` is given it overrides ``warmup_steps``: the warmup is
+    ``floor(warmup_ratio * first_cycle_max_steps)``, so it is always strictly
+    smaller than the first cycle for ``0 <= warmup_ratio < 1`` (flooring, rather
+    than rounding, preserves that invariant). Otherwise ``warmup_steps`` is
+    used as-is.
+
+    The ratio is compared against the *resolved* ``first_cycle_max_steps``, so
+    it works the same whether the cycle length came from an explicit value, a
+    ``num_repeats`` computation, or a default spanning ``num_steps``.
+    """
+    if warmup_ratio is None:
+        return warmup_steps
+    ratio = float(warmup_ratio)
+    if not 0 <= ratio < 1:
+        raise ValueError(
+            f"warmup_ratio must be in [0, 1), got {warmup_ratio} "
+            f"(warmup_steps would be >= first_cycle_max_steps={first_cycle_max_steps})"
+        )
+    return math.floor(ratio * first_cycle_max_steps)
+
+
 def resolve_num_steps(num_steps, total_steps, allow_sd_scripts_detection=True) -> int:
     """Resolve the total number of training steps.
 
@@ -140,6 +168,7 @@ class SdScriptsStepCountScheduler(LRScheduler):
         num_repeats: int | None = None,
         min_lr: float = 1e-6,
         warmup_steps: int = 0,
+        warmup_ratio: float | None = None,
         num_steps: int | None = None,
         total_steps: int | None = None,
         last_epoch: int = -1,
@@ -159,7 +188,14 @@ class SdScriptsStepCountScheduler(LRScheduler):
             raise ValueError(
                 f"first_cycle_max_steps must be a positive integer, got {first_cycle_max_steps}"
             )
+        # warmup_ratio overrides warmup_steps, relative to the resolved first cycle
+        warmup_steps = resolve_warmup_steps(
+            warmup_steps, warmup_ratio, first_cycle_max_steps
+        )
         self.last_epoch = last_epoch
+        print("num_steps: ", self.num_steps)
+        print("first_cycle_max_steps: ", first_cycle_max_steps)
+        print("warmup_steps: ", warmup_steps)
 
         # new run
         if last_epoch == -1:
